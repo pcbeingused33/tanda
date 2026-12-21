@@ -117,7 +117,7 @@ When the agent process exits and its item is still in the `working` state (no ve
 ## Quick start
 
 ```bash
-pip install git+https://github.com/pcbeingused333/tanda   # Python 3.11+, no dependencies
+pip install git+https://github.com/pcbeingused33/tanda   # Python 3.11+, no dependencies
 ```
 
 ### 1. The hello demo: a fake agent, so no API keys and no tokens

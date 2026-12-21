@@ -13,7 +13,7 @@ Thanks for helping. tanda is small on purpose, and these rules keep it that way.
 ## Dev setup
 
 ```bash
-git clone https://github.com/pcbeingused333/tanda && cd tanda
+git clone https://github.com/pcbeingused33/tanda && cd tanda
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 python -m unittest discover -s tests -v     # ~20 s, runs the hello demo end to end
