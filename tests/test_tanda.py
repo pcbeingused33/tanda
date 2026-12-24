@@ -48,6 +48,36 @@ class StoreTest(unittest.TestCase):
 
 
 class RunTest(unittest.TestCase):
+    def test_missing_prompt_fails_before_claim(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "tanda.toml")
+            with open(path, "w") as f:
+                f.write('[roles.builder]\nagent = ["unused"]\nclaims = ["TODO"]\nprompt = "missing.md"\n')
+            st = Store(config.load(path).db)
+            i = st.add("TODO", "x")
+            env = {**os.environ, "PYTHONPATH": ROOT, "TANDA_CONFIG": path}
+            r = subprocess.run([sys.executable, "-m", "tanda", "run"], env=env, cwd=d,
+                               capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("builder", r.stderr)
+            self.assertIn("missing.md", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertEqual(st.get(i)["state"], "TODO")
+            self.assertIsNone(st.meta("run_state"))
+
+    def test_only_selected_roles_need_readable_prompts(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "tanda.toml")
+            with open(path, "w") as f:
+                f.write('[roles.scout]\nagent = ["unused"]\nmode = "once"\nprompt = "scout.md"\n'
+                        '[roles.builder]\nagent = ["unused"]\nclaims = ["TODO"]\n')
+            with open(os.path.join(d, "scout.md"), "wb") as f:
+                f.write(b"\xff")
+            cfg = config.load(path)
+            self.assertEqual(Runner(cfg, only_roles={"builder"}).run(), "drained")
+            with self.assertRaisesRegex(SystemExit, "scout.*scout.md"):
+                Runner(cfg, only_roles={"scout"}).run()
+
     def test_hello_example_drains(self):
         d = tempfile.mkdtemp()
         try:

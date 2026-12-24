@@ -89,6 +89,8 @@ stateDiagram-v2
 
 ### Claims
 
+`tanda run` reads the selected roles' prompt files once at startup, before any worker claims an item. If a file is missing, unreadable or invalid UTF-8, the run exits with an error. Prompt edits take effect on the next run.
+
 A worker role loops. It claims the best item in one of its `claims` states (lowest `priority` first, then oldest), moves it to its `working` state and records itself as owner, all in one transaction. Then it starts the agent with the role prompt plus the item (`{item_id} {title} {group} {ref} {kind} {note} {fields}`). With `count = 3` you get three of these loops in parallel. A role with `mode = "once"`, such as a scout, runs one time per tanda and adds items instead of claiming them.
 
 ### Verdicts
