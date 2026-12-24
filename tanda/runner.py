@@ -34,8 +34,7 @@ def footer(cfg, role, item):
     return "\n".join(lines) + "\n"
 
 
-def render(cfg, role, item):
-    text = cfg.prompt_text(role)
+def render(cfg, role, item, text):
     if item:
         values = {"item_id": item["id"], "title": item["title"], "group": item["grp"], "ref": item["ref"],
                   "kind": item["kind"], "note": item["note"], "fields": json.dumps(item["fields"], indent=1)}
@@ -59,7 +58,7 @@ class Runner:
 
     # -- one agent invocation -------------------------------------------------
     def invoke(self, st, role, worker, item):
-        prompt = render(self.cfg, role, item)
+        prompt = render(self.cfg, role, item, self.prompts[role.name])
         cmd = [a.replace("{model}", role.model).replace("{prompt}", prompt) for a in role.agent]
         tag = f"{worker}-{item['id']}" if item else worker
         log = os.path.join(self.logdir, f"{time.strftime('%Y%m%d-%H%M%S')}-{tag}.log")
@@ -126,6 +125,14 @@ class Runner:
         return once_left == 0 and st.count(self.pending_states()) == 0
 
     def run(self):
+        # Read every selected template before any worker can claim an item.
+        self.prompts = {}
+        for role in self.roles:
+            try:
+                self.prompts[role.name] = self.cfg.prompt_text(role)
+            except (OSError, UnicodeDecodeError) as e:
+                raise SystemExit(f"tanda: role {role.name}: cannot read prompt {role.prompt!r}: {e}") from None
+
         st = self.store()
         st.meta("stop", "0")
         st.meta("run_started", int(time.time()))
