@@ -232,7 +232,7 @@ This is a working v0.1 prototype. Know these before you rely on it:
 
 - **One machine only.** The queue is a local SQLite file and there's no distributed worker support.
 - **`tanda stop` does not interrupt a running `once` role.** The run waits until the scout exits.
-- **The dashboard has no authentication.** Keep it on `127.0.0.1`.
+- **The dashboard has no authentication.** Keep it on `127.0.0.1`. It refuses requests sent by other websites in your browser, but anyone who can reach the port can use it. With `--host 0.0.0.0` it accepts any `Host` header, so the DNS rebinding check is off.
 - **Role permissions are a guardrail, not a sandbox.** They're enforced through `TANDA_ROLE` in the agent's environment, so an agent that runs arbitrary shell commands could get around them. Isolation (worktrees, containers, narrow agent permissions) is up to you.
 - **The review gate lives in prompts.** tanda enforces *who* may set `READY` and from which state. That the reviewer actually re-ran a failing test is the reviewer prompt's job, not code.
 - **No cost or token accounting yet.** `runs` records start, end, exit code and log path only.

@@ -1,14 +1,19 @@
+import http.client
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from tanda import config  # noqa: E402
+from tanda import config, ui  # noqa: E402
 from tanda.runner import Runner  # noqa: E402
 from tanda.store import Store  # noqa: E402
 
@@ -88,6 +93,79 @@ class RunTest(unittest.TestCase):
             self.assertIn("can only set", r.stderr)
         finally:
             shutil.rmtree(d)
+
+
+class DashboardTest(unittest.TestCase):
+    """Any website open in the user's browser can send requests to 127.0.0.1; only the dashboard's own may work."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        shutil.copytree(os.path.join(ROOT, "tanda", "examples", "oss-contrib"), self.dir, dirs_exist_ok=True)
+        self.cfg = config.load(os.path.join(self.dir, "tanda.toml"))
+        self.st = Store(self.cfg.db)
+        self.item = self.st.add("TRIAGE", "x")
+        self.port = self.start("127.0.0.1")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def start(self, host):
+        srv = ui.make_server(self.cfg, host, 0)
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def request(self, method, path, body=None, port=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=5)
+        try:
+            conn.request(method, path, None if body is None else json.dumps(body),
+                         {k.replace("_", "-"): v for k, v in headers.items()})
+            r = conn.getresponse()
+            return r.status, r.read().decode()
+        finally:
+            conn.close()
+
+    def test_dashboard_requests_work(self):
+        move = {"id": self.item, "state": "TODO"}
+        self.assertEqual(self.request("GET", "/")[0], 200)
+        self.assertEqual(self.request("GET", "/api/state", Host=f"localhost:{self.port}")[0], 200)
+        self.assertEqual(self.request("POST", "/api/set", move, Content_Type="application/json")[0], 200)
+        self.assertEqual(self.st.get(self.item)["state"], "TODO")
+
+    def test_post_that_is_not_json_is_refused(self):
+        # Browsers send these types cross-site without asking the server first (no CORS preflight).
+        for ctype in ("text/plain", "application/x-www-form-urlencoded", "text/plain; a=application/json"):
+            for path, body in (("/api/set", {"id": self.item, "state": "TODO"}), ("/api/add", {"title": "evil"}),
+                               ("/api/stop", {})):
+                with self.subTest(ctype=ctype, path=path):
+                    self.assertEqual(self.request("POST", path, body, Content_Type=ctype)[0], 415)
+        self.assertEqual([(i["title"], i["state"]) for i in self.st.items()], [("x", "TRIAGE")])
+        self.assertIsNone(self.st.meta("stop"))
+
+    def test_unknown_host_is_refused(self):
+        # DNS rebinding: evil.example resolves to 127.0.0.1, so the browser treats the dashboard as same-origin.
+        host = f"evil.example:{self.port}"
+        for path in ("/", "/api/state", f"/api/item/{self.item}"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path, Host=host)[0], 403)
+        code, _ = self.request("POST", "/api/set", {"id": self.item, "state": "TODO"}, Host=host,
+                               Content_Type="application/json")
+        self.assertEqual(code, 403)
+        self.assertEqual(self.st.get(self.item)["state"], "TRIAGE")
+
+    def test_binding_every_interface_accepts_any_host_name(self):
+        # Really listen on loopback, so the test never opens a port to the network.
+        with mock.patch.object(ui, "ThreadingHTTPServer", lambda _, h: ThreadingHTTPServer(("127.0.0.1", 0), h)):
+            port = self.start("0.0.0.0")
+        self.assertEqual(self.request("GET", "/api/state", port=port, Host=f"my-machine.lan:{port}")[0], 200)
+
+    def test_unknown_state_is_refused(self):
+        code, body = self.request("POST", "/api/set", {"id": self.item, "state": "NOPE"},
+                                  Content_Type="application/json")
+        self.assertEqual(code, 400)
+        self.assertIn("READY", json.loads(body)["error"])
+        self.assertEqual(self.st.get(self.item)["state"], "TRIAGE")
 
 
 if __name__ == "__main__":

@@ -22,7 +22,6 @@ a test.
 |---|---|---|
 | 7 | `tanda: builder can only set BUILT DROPPED HOLD` | Add the item and a hint: `tanda: role builder cannot set READY on #12 (allowed: BUILT DROPPED HOLD)` |
 | 8 | Agent binary missing: written only to the log, then the item goes to HOLD | Also print it on the console once per role and fail fast before the run starts (with #2). |
-| 9 | The UI's `/api/set` accepts any state string | Validate it against `cfg.states` the way the CLI does, and return 400 with the valid list. |
 | 10 | `tanda ui --host 0.0.0.0` starts silently | Print a warning that the dashboard has no authentication. |
 
 ## Observability

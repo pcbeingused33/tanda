@@ -17,7 +17,11 @@ def tail(path, n=200):
         return f"(no log: {e})"
 
 
-def serve(cfg, host, port):
+def make_server(cfg, host, port):
+    # Any website open in the user's browser can send requests to this port, so binding to 127.0.0.1 is not enough.
+    # Checking the Host header stops DNS rebinding. When listening on every interface we can't know our own names.
+    hosts = None if host in ("", "0.0.0.0") else {host.lower(), "127.0.0.1", "localhost"}
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -30,7 +34,12 @@ def serve(cfg, host, port):
             self.end_headers()
             self.wfile.write(data)
 
+        def host_ok(self):
+            return hosts is None or (self.headers.get("Host") or "").rsplit(":", 1)[0].lower() in hosts
+
         def do_GET(self):
+            if not self.host_ok():
+                return self.send(403, {"error": "unexpected Host header"})
             st = Store(cfg.db)
             p = self.path.split("?")[0]
             if p == "/":
@@ -56,10 +65,18 @@ def serve(cfg, host, port):
             self.send(404, {"error": "not found"})
 
         def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if not self.host_ok():
+                return self.send(403, {"error": "unexpected Host header"})
+            # Browsers only send JSON cross-site after a CORS preflight, which this server never approves.
+            if self.headers.get_content_type() != "application/json":
+                return self.send(415, {"error": "Content-Type must be application/json"})
             st = Store(cfg.db)
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            body = json.loads(raw or b"{}")
             try:
                 if self.path == "/api/set":
+                    if body["state"] not in cfg.states:
+                        raise ValueError(f"unknown state {body['state']} (have: {' '.join(cfg.states)})")
                     st.set(int(body["id"]), body["state"], actor="human", note=body.get("note", ""))
                 elif self.path == "/api/add":
                     st.add(cfg.initial_state, body["title"], grp=body.get("group", ""), ref=body.get("ref", ""),
@@ -74,7 +91,11 @@ def serve(cfg, host, port):
                 return self.send(400, {"error": str(e)})
             self.send(200, {"ok": True})
 
-    srv = ThreadingHTTPServer((host, port), H)
+    return ThreadingHTTPServer((host, port), H)
+
+
+def serve(cfg, host, port):
+    srv = make_server(cfg, host, port)
     print(f"tanda ui: http://{host}:{port}  (Ctrl+C to quit)")
     try:
         srv.serve_forever()
